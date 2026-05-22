@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoExplorers: Real-Time Classroom Arena (Supabase Engine)</title>
+    <!-- Leaflet CSS for Interactive Mapping -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <!-- Tailwind CSS for Clean Design Layouts -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Supabase JS Client for Real-Time Live Presence WebSockets -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.43.4/dist/umd/supabase.min.js"></script>
+    <style>
+        #map {
+            height: 420px;
+            width: 100%;
+            border-radius: 0.75rem;
+            z-index: 1;
+            cursor: crosshair;
+        }
+        /* Custom scrollbar configurations for a seamless layout */
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.3); }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(51, 65, 85, 0.6); border-radius: 3px; }
+        
+        /* Clear alignment behavior for custom red round point coordinates */
+        .custom-target-marker {
+            background: transparent !important;
+            border: none !important;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans min-h-screen flex flex-col select-none">
+
+    <!-- Top Navigation Header Dashboard Bar -->
+    <header class="bg-slate-800 border-b border-slate-700 p-4 shadow-md flex justify-between items-center">
+        <div class="flex items-center gap-3">
+            <h1 class="text-xl font-bold tracking-tight text-emerald-400">🌐 GeoExplorers Real-Time Arena</h1>
+            <span id="lobby-tag" class="hidden text-xs bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-sm font-mono">Connected Live</span>
+        </div>
+        <div id="game-stats" class="hidden flex gap-4 text-sm font-semibold">
+            <div id="timer-display" class="bg-rose-950/40 text-rose-400 px-3 py-1.5 rounded-md border border-rose-800/50 font-mono transition-all">
+                ⏱️ Time Left: 01:30
+            </div>
+            <div id="round-display" class="bg-slate-950 px-3 py-1.5 rounded-md border border-slate-700 text-slate-300">
+                Round: 1 / 4
+            </div>
+            <div id="score-display" class="bg-slate-950 px-3 py-1.5 rounded-md border border-slate-700 text-amber-400">
+                Your Score: 0 pts
+            </div>
+        </div>
+    </header>
+
+    <!-- Main View Window Layer Selector -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col justify-center items-center">
+        
+        <!-- Room Authentication Entrance Screen Layout Window -->
+        <div id="auth-screen" class="max-w-md w-full bg-slate-800 rounded-xl border border-slate-700 p-6 shadow-xl text-center space-y-6">
+            <div>
+                <h2 class="text-2xl font-bold text-white mb-2">Join Global Live Lobby</h2>
+                <p class="text-sm text-slate-400">Powered by Supabase Real-time Engine. Enter a room code and your name to connect with other players across the internet.</p>
+            </div>
+            <div class="text-left space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Room / Lobby Code</label>
+                    <input type="text" id="room-input" value="GeoRoom2026" placeholder="e.g., ClassRoom101" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors mb-2">
+                    
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Your Display Name</label>
+                    <input type="text" id="username-input" placeholder="e.g., Alex_M" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors">
+                </div>
+                <button id="join-lobby-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-lg shadow-md transition-all active:scale-[0.99] cursor-pointer">
+                    Connect to Live Web Session
+                </button>
+            </div>
+        </div>
+
+        <!-- Primary Active Interactive Gameplay Layout Frame (Hidden on Init) -->
+        <div id="game-arena" class="hidden w-full grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+            
+            <!-- Column 1 & 2: Main Clues and Mapping Modules -->
+            <div class="lg:col-span-3 space-y-4">
+                
+                <!-- Clue Visual Display Window Block -->
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 shadow-md">
+                    <div class="relative rounded-lg overflow-hidden border border-slate-950 bg-slate-950 h-64 md:h-72 flex items-center justify-center">
+                        <img id="location-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Mystery Destination" class="w-full h-full object-cover">
+                        <div class="absolute bottom-3 left-3 right-3 bg-slate-900/95 backdrop-blur-md p-3 rounded-md border border-slate-700">
+                            <p class="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-0.5">Live Scenario Field Hint:</p>
+                            <p id="location-hint" class="text-sm text-slate-200">Processing vector layout strings...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Map Interface Mapping Coordinates Block -->
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 shadow-md space-y-4">
+                    <div id="map" class="border border-slate-950 bg-slate-950 shadow-inner"></div>
+                    <div class="flex gap-3">
+                        <button id="submit-guess-btn" disabled class="flex-1 bg-slate-700 text-slate-400 font-bold py-3 px-4 rounded-lg shadow-md border border-slate-600 cursor-not-allowed transition-all">
+                            Select a Location on the Map First
+                        </button>
+                        <button id="next-round-btn" class="hidden flex-1 bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-lg shadow-md transition-all active:scale-[0.99] cursor-pointer">
+                            Next Round Matchmaking Transition
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Column 3: Leaderboard Standings & Live Telemetry Network Logs -->
+            <div class="lg:col-span-1 space-y-4 h-full flex flex-col">
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 shadow-md flex-1 flex flex-col max-h-[740px]">
+                    <div class="border-b border-slate-700 pb-3 mb-3">
+                        <h3 class="font-bold text-slate-200 uppercase text-xs tracking-wider flex items-center justify-between">
+                            <span>🏆 Room Leaderboard</span>
+                            <span id="player-count-badge" class="text-[10px] bg-slate-900 text-slate-400 px-2 py-0.5 rounded-full border border-slate-700">0 Players Connected</span>
+                        </h3>
+                    </div>
+                    
+                    <!-- Scoring Feed List Container -->
+                    <div id="leaderboard-feed" class="flex-1 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
+                        <!-- Dynamic real player items appear here live -->
+                    </div>
+
+                    <!-- Network Debug Diagnostics Window -->
+                    <div class="mt-4 border-t border-slate-700 pt-3">
+                        <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">📡 Live Network Diagnostics</p>
+                        <div id="network-log" class="bg-slate-950 p-2 rounded text-[11px] font-mono text-amber-500 h-28 overflow-y-auto border border-slate-800 scrollbar-thin">
+                            System initialized. Awaiting user sign in...
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Leaflet JS Library Framework -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Heartbeat Synced Multiplayer Game Logic -->
+    <script>
+        const locationsArray = [
+            { name: "Eiffel Tower (Paris, France)", hint: "An iconic iron lattice structure situated near the Seine River within Western Europe.", lat: 48.8584, lng: 2.2945, image: "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=800&q=80" },
+            { name: "Great Pyramid of Giza (Cairo, Egypt)", hint: "The oldest of the Seven Wonders of the Ancient World, situated directly on an arid desert plateau.", lat: 29.9792, lng: 31.1342, image: "https://images.unsplash.com/photo-1539650116574-8efeb43e2750?auto=format&fit=crop&w=800&q=80" },
+            { name: "Machu Picchu (Cusco Region, Peru)", hint: "An ancient 15th-century Incan citadel nestled high amidst the Andes mountain ranges.", lat: -13.1631, lng: -72.5450, image: "https://images.unsplash.com/photo-1587595421360-ac73e44a42b1?auto=format&fit=crop&w=800&q=80" },
+            { name: "Statue of Liberty (New York, USA)", hint: "A monumental neoclassical sculpture located on an island within a bustling harbor gateway.", lat: 40.6892, lng: -74.0445, image: "https://images.unsplash.com/photo-1605130284535-11dd9eedc58a?auto=format&fit=crop&w=800&q=80" }
+        ];
+
+        // Global State Variables
+        let supabaseClientInstance = null;
+        let gameRoomChannel = "GeoRoom2026";
+        let myUsername = "";
+        let playersMap = {}; 
+
+        let currentRoundIndex = 0;
+        let mapInstance = null;
+        let activeUserGuessMarker = null;
+        let correctTargetMarker = null;
+        let remotePlayersMarkers = []; // Dynamic track array for other players' coordinate locations
+        let flightConnectionPolyline = null;
+        let selectedLatCoordinate = null;
+        let selectedLngCoordinate = null;
+
+        let clockCountdownSeconds = 90; 
+        let countdownTimerInterval = null;
+        let roundLockedState = false;
+
+        // UI Element Hooks
+        const authScreen = document.getElementById('auth-screen');
+        const gameArena = document.getElementById('game-arena');
+        const gameStats = document.getElementById('game-stats');
+        const lobbyTag = document.getElementById('lobby-tag');
+        const roomInput = document.getElementById('room-input');
+        const usernameInput = document.getElementById('username-input');
+        const joinLobbyBtn = document.getElementById('join-lobby-btn');
+        const locationImage = document.getElementById('location-image');
+        const locationHint = document.getElementById('location-hint');
+        const roundDisplay = document.getElementById('round-display');
+        const scoreDisplay = document.getElementById('score-display');
+        const timerDisplay = document.getElementById('timer-display');
+        const submitGuessBtn = document.getElementById('submit-guess-btn');
+        const nextRoundBtn = document.getElementById('next-round-btn');
+        const leaderboardFeed = document.getElementById('leaderboard-feed');
+        const playerCountBadge = document.getElementById('player-count-badge');
+        const networkLog = document.getElementById('network-log');
+
+        // Inline Debug Console Logger
+        function logNetworkEvent(message, isError = false) {
+            const timestamp = new Date().toLocaleTimeString();
+            const colorClass = isError ? 'text-rose-400 font-bold' : 'text-emerald-400';
+            networkLog.innerHTML += `<div class="${colorClass}">[${timestamp}] ${message}</div>`;
+            networkLog.scrollTop = networkLog.scrollHeight;
+            console.log(`[Network Debug] ${message}`);
+        }
+
+        // Initialize Supabase Infrastructure Real-Time Connection
+        function initRealtimeNetwork() {
+            logNetworkEvent(`Configuring Supabase WebSocket pipelines...`);
+
+            const SUPABASE_URL = "https://wzxtpwtwzszgogcugitk.supabase.co";
+            const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind6eHRwd3R3enN6Z29nY3VnaXRrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTI4NjkwNDUsImV4cCI6MjAyODQ0NTA0NX0.0k8Xw4XpbeN0hsh9T_Pby8Wz652eZ6-qZfG83U_5N0Y";
+
+            supabaseClientInstance = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+            const roomChannelInstance = supabaseClientInstance.channel(`lobby:${gameRoomChannel}`, {
+                config: {
+                    presence: { key: myUsername }
+                }
+            });
+
+            roomChannelInstance
+                // 1. Presence Sync Event: Rebuilds local player objects maps when user states change
+                .on('presence', { event: 'sync' }, () => {
+                    const presenceStateSnapshot = roomChannelInstance.presenceState();
+                    
+                    const preservedPointsMap = {};
+                    preservedPointsMap[myUsername] = playersMap[myUsername] || { name: myUsername, score: 0, currentRoundDistance: null, currentRoundScore: 0, lat: null, lng: null, lockedIn: false };
+
+                    Object.keys(presenceStateSnapshot).forEach((usernameKey) => {
+                        if (usernameKey === myUsername) return;
+
+                        const metaList = presenceStateSnapshot[usernameKey];
+                        if (metaList && metaList.length > 0) {
+                            const remoteUserMeta = metaList[0];
+                            
+                            const historicScore = playersMap[usernameKey] ? playersMap[usernameKey].score : (remoteUserMeta.score || 0);
+                            const historicLocked = playersMap[usernameKey] ? playersMap[usernameKey].lockedIn : (!!remoteUserMeta.lockedIn);
+                            const historicDist = playersMap[usernameKey] ? playersMap[usernameKey].currentRoundDistance : null;
+                            const historicRndScr = playersMap[usernameKey] ? playersMap[usernameKey].currentRoundScore : 0;
+                            const historicLat = playersMap[usernameKey] ? playersMap[usernameKey].lat : null;
+                            const historicLng = playersMap[usernameKey] ? playersMap[usernameKey].lng : null;
+
+                            preservedPointsMap[usernameKey] = {
+                                name: usernameKey,
+                                score: historicScore,
+                                currentRoundDistance: historicDist,
+                                currentRoundScore: historicRndScr,
+                                lat: historicLat,
+                                lng: historicLng,
+                                lockedIn: historicLocked
+                            };
+                        }
+                    });
+
+                    playersMap = preservedPointsMap;
+                    logNetworkEvent(`Roster updated. Active online nodes: ${Object.keys(playersMap).length}`);
+                    renderLeaderboardStandings();
+                })
+                
+                // 2. Broadcast Channel: Processes incoming live guess updates and round-skipping packets
+                .on('broadcast', { event: 'game_action' }, (payload) => {
+                    const data = payload.payload;
+                    if (!data || !data.type || data.sender === myUsername) return;
+
+                    if (data.type === "guess") {
+                        if (playersMap[data.sender]) {
+                            logNetworkEvent(`Player "${data.sender}" committed map coordinates.`);
+                            playersMap[data.sender].currentRoundDistance = Number(data.distance);
+                            playersMap[data.sender].currentRoundScore = Number(data.roundScore);
+                            playersMap[data.sender].lat = data.lat !== undefined ? Number(data.lat) : null;
+                            playersMap[data.sender].lng = data.lng !== undefined ? Number(data.lng) : null;
+                            playersMap[data.sender].lockedIn = true;
+                            renderLeaderboardStandings();
+                            checkAutoEvaluationStatus();
+                        }
+                    }
+                    else if (data.type === "next_round") {
+                        const incomingIndex = parseInt(data.roundIndex, 10);
+                        if (incomingIndex > currentRoundIndex) {
+                            logNetworkEvent(`Syncing arena canvas sequence index: ${incomingIndex + 1}.`);
+                            currentRoundIndex = incomingIndex;
+                            loadRoundDataConfiguration(false);
+                        }
+                    }
+                })
+                
+                // 3. Kick off connection track
+                .subscribe(async (connectionStatus) => {
+                    if (connectionStatus === 'SUBSCRIBED') {
+                        logNetworkEvent(`Attached to cloud channel. Registering player token...`);
+                        
+                        await roomChannelInstance.track({
+                            name: myUsername,
+                            score: playersMap[myUsername]?.score || 0,
+                            lockedIn: false,
+                            online_at: new Date().toISOString()
+                        });
+                    } else if (connectionStatus === 'CHANNEL_ERROR') {
+                        logNetworkEvent("Network routing error encountered.", true);
+                    }
+                });
+
+            window.activeSupabaseRoom = roomChannelInstance;
+        }
+
+        // Broadcast local answers out to peers, attaching positional coordinate tags
+        function broadcastLocalGuess(distanceVal, scoreVal, latVal, lngVal) {
+            if (!window.activeSupabaseRoom) return;
+
+            window.activeSupabaseRoom.send({
+                type: 'broadcast',
+                event: 'game_action',
+                payload: {
+                    type: "guess",
+                    sender: myUsername,
+                    distance: distanceVal,
+                    roundScore: scoreVal,
+                    lat: latVal,
+                    lng: lngVal
+                }
+            });
+        }
+
+        // Broadcast a round advancement trigger out to other players
+        function broadcastNextRoundTrigger(targetIndex) {
+            if (!window.activeSupabaseRoom) return;
+
+            window.activeSupabaseRoom.send({
+                type: 'broadcast',
+                event: 'game_action',
+                payload: {
+                    type: "next_round",
+                    sender: myUsername,
+                    roundIndex: targetIndex
+                }
+            });
+        }
+
+        // Main Map Canvas Initialization
+        function initGameViewportMap() {
+            mapInstance = L.map('map', { 
+                worldCopyJump: true,
+                minZoom: 1,
+                maxBounds: [[-85, -180], [85, 180]]
+            }).setView([20.0, 0.0], 1);
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 18, 
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(mapInstance);
+
+            mapInstance.on('click', function(event) {
+                if (roundLockedState || (playersMap[myUsername] && playersMap[myUsername].lockedIn)) return;
+
+                selectedLatCoordinate = event.latlng.lat;
+                selectedLngCoordinate = event.latlng.lng;
+
+                if (activeUserGuessMarker) {
+                    activeUserGuessMarker.setLatLng(event.latlng);
+                } else {
+                    activeUserGuessMarker = L.marker(event.latlng).addTo(mapInstance);
+                }
+
+                submitGuessBtn.disabled = false;
+                submitGuessBtn.className = "flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-lg shadow-md transition-all active:scale-[0.99] cursor-pointer";
+                submitGuessBtn.textContent = "Lock In Live Guess Coordinates";
+            });
+        }
+
+        // Active Location Matrix View Setup Loader Routine
+        function loadRoundDataConfiguration(shouldBroadcast = true) {
+            roundLockedState = false;
+            clockCountdownSeconds = 90; 
+            
+            const roundData = locationsArray[currentRoundIndex];
+            
+            if (activeUserGuessMarker && mapInstance) { mapInstance.removeLayer(activeUserGuessMarker); }
+            if (correctTargetMarker && mapInstance) { mapInstance.removeLayer(correctTargetMarker); }
+            if (flightConnectionPolyline && mapInstance) { mapInstance.removeLayer(flightConnectionPolyline); }
+            
+            // Clear prior canvas layers left over by external competitors
+            remotePlayersMarkers.forEach(m => { if (mapInstance) mapInstance.removeLayer(m); });
+            remotePlayersMarkers = [];
+
+            activeUserGuessMarker = null;
+            correctTargetMarker = null;
+            flightConnectionPolyline = null;
+            selectedLatCoordinate = null;
+            selectedLngCoordinate = null;
+
+            Object.keys(playersMap).forEach(key => {
+                playersMap[key].lockedIn = false;
+                playersMap[key].currentRoundDistance = null;
+                playersMap[key].currentRoundScore = 0;
+                playersMap[key].lat = null;
+                playersMap[key].lng = null;
+            });
+
+            roundDisplay.textContent = `Round: ${currentRoundIndex + 1} / ${locationsArray.length}`;
+            locationImage.src = roundData.image;
+            locationHint.textContent = roundData.hint;
+
+            submitGuessBtn.disabled = true;
+            submitGuessBtn.className = "flex-1 bg-slate-700 text-slate-400 font-bold py-3 px-4 rounded-lg shadow-md border border-slate-600 cursor-not-allowed transition-all";
+            submitGuessBtn.textContent = "Select a Location on the Map First";
+            submitGuessBtn.classList.remove('hidden');
+            nextRoundBtn.classList.add('hidden');
+
+            if (mapInstance) {
+                mapInstance.setView([20.0, 0.0], 1);
+            }
+            
+            renderLeaderboardStandings();
+            initializeIntervalTimersEngine();
+
+            if (shouldBroadcast) {
+                broadcastNextRoundTrigger(currentRoundIndex);
+                
+                if (window.activeSupabaseRoom) {
+                    window.activeSupabaseRoom.track({
+                        name: myUsername,
+                        score: playersMap[myUsername]?.score || 0,
+                        lockedIn: false
+                    });
+                }
+            }
+        }
+
+        // Clock Ingestion Management System
+        function initializeIntervalTimersEngine() {
+            if (countdownTimerInterval) clearInterval(countdownTimerInterval);
+
+            countdownTimerInterval = setInterval(() => {
+                clockCountdownSeconds--;
+                
+                let mins = Math.floor(clockCountdownSeconds / 60);
+                let secs = clockCountdownSeconds % 60;
+                
+                if (clockCountdownSeconds >= 0) {
+                    timerDisplay.textContent = `⏱️ Time Left: ${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+                }
+
+                if (clockCountdownSeconds <= 15 && clockCountdownSeconds > 0) {
+                    timerDisplay.className = "bg-rose-950 text-rose-400 px-3 py-1.5 rounded-md border border-rose-600 animate-pulse font-mono";
+                } else if (clockCountdownSeconds > 15) {
+                    timerDisplay.className = "bg-rose-950/40 text-rose-400 px-3 py-1.5 rounded-md border border-rose-800/50 font-mono";
+                }
+
+                if (clockCountdownSeconds <= 0) {
+                    clearInterval(countdownTimerInterval);
+                    processRoundEvaluationLockdown();
+                }
+            }, 1000);
+        }
+
+        // Mathematical Spatial Haversine Geometry Formula
+        function calculateGreatCircleDistanceKm(lat1, lon1, lat2, lon2) {
+            const earthRadiusKm = 6371;
+            const deltaLatRad = (lat2 - lat1) * Math.PI / 180;
+            const deltaLonRad = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(deltaLatRad / 2) * Math.sin(deltaLatRad / 2) +
+                      MakeCos(lat1) * MakeCos(lat2) *
+                      Math.sin(deltaLonRad / 2) * Math.sin(deltaLonRad / 2);
+            return earthRadiusKm * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+        }
+        function MakeCos(deg) { return Math.cos(deg * Math.PI / 180); }
+
+        // Leaderboard UI List Array Construction Renderer
+        function renderLeaderboardStandings() {
+            const workingArray = Object.values(playersMap);
+            
+            workingArray.sort((a, b) => {
+                if (roundLockedState) {
+                    const distA = a.currentRoundDistance !== null ? a.currentRoundDistance : Infinity;
+                    const distB = b.currentRoundDistance !== null ? b.currentRoundDistance : Infinity;
+                    return distA - distB;
+                }
+                return b.score - a.score;
+            });
+
+            playerCountBadge.textContent = `${workingArray.length} Player(s) Online`;
+
+            leaderboardFeed.innerHTML = "";
+            workingArray.forEach((player, idx) => {
+                const elementRow = document.createElement('div');
+                const isMe = player.name.toLowerCase() === myUsername.toLowerCase();
+                
+                let bgStyleClass = isMe ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-300" : "bg-slate-900 border-slate-700 text-slate-300";
+                let rankLabelText = `<span>#${idx + 1} ${player.name} ${isMe ? '<span class="text-xs text-emerald-500 font-normal">(You)</span>' : ''}</span>`;
+                let statusMetricLabel = "";
+
+                if (roundLockedState) {
+                    let distText = player.currentRoundDistance !== null ? `${player.currentRoundDistance.toFixed(0)} km` : "No Guess";
+                    statusMetricLabel = `<span class="font-mono text-xs text-amber-400 font-bold">+${player.currentRoundScore} pts (${distText})</span>`;
+                } else {
+                    statusMetricLabel = `<span class="font-mono text-xs text-slate-400">${player.score} pts</span>`;
+                    if (player.lockedIn) {
+                        statusMetricLabel = `<span class="text-xs text-emerald-400 font-semibold flex items-center gap-1">✓ Locked</span>`;
+                    }
+                }
+
+                elementRow.className = `flex justify-between items-center px-3 py-2.5 text-sm rounded-lg border shadow-sm ${bgStyleClass}`;
+                elementRow.innerHTML = `${rankLabelText} ${statusMetricLabel}`;
+                leaderboardFeed.appendChild(elementRow);
+            });
+        }
+
+        function checkAutoEvaluationStatus() {
+            const list = Object.values(playersMap);
+            if (list.length > 1 && list.every(p => p.lockedIn) && !roundLockedState) {
+                processRoundEvaluationLockdown();
+            }
+        }
+
+        // Form Submission Coordinates Event Handler
+        submitGuessBtn.addEventListener('click', () => {
+            if (selectedLatCoordinate === null || selectedLngCoordinate === null || roundLockedState) return;
+
+            const targetData = locationsArray[currentRoundIndex];
+            const distanceErrorKm = calculateGreatCircleDistanceKm(selectedLatCoordinate, selectedLngCoordinate, targetData.lat, targetData.lng);
+            
+            let pointsEarned = Math.round(5000 * Math.exp(-distanceErrorKm / 2000));
+            if (pointsEarned < 0) pointsEarned = 0;
+
+            submitGuessBtn.disabled = true;
+            submitGuessBtn.className = "w-full bg-slate-800 text-slate-500 font-bold py-3 px-4 rounded-lg border border-slate-700 cursor-not-allowed text-center";
+            submitGuessBtn.textContent = "Selection Locked. Awaiting room answers...";
+            
+            if (playersMap[myUsername]) {
+                playersMap[myUsername].currentRoundDistance = distanceErrorKm;
+                playersMap[myUsername].currentRoundScore = pointsEarned;
+                playersMap[myUsername].lat = selectedLatCoordinate;
+                playersMap[myUsername].lng = selectedLngCoordinate;
+                playersMap[myUsername].lockedIn = true;
+            }
+
+            // Fire broadcast event packet over WebSockets with localized metrics
+            broadcastLocalGuess(distanceErrorKm, pointsEarned, selectedLatCoordinate, selectedLngCoordinate);
+
+            if (window.activeSupabaseRoom) {
+                window.activeSupabaseRoom.track({
+                    name: myUsername,
+                    score: playersMap[myUsername]?.score || 0,
+                    lockedIn: true
+                });
+            }
+
+            renderLeaderboardStandings();
+            checkAutoEvaluationStatus();
+        });
+
+        // Round Lockdown Evaluation Pipeline Management Routine
+        function processRoundEvaluationLockdown() {
+            if (roundLockedState) return;
+            roundLockedState = true;
+
+            if (countdownTimerInterval) clearInterval(countdownTimerInterval);
+
+            Object.keys(playersMap).forEach(key => {
+                let p = playersMap[key];
+                if (!p.lockedIn) {
+                    p.currentRoundDistance = null;
+                    p.currentRoundScore = 0;
+                    p.lat = null;
+                    p.lng = null;
+                    p.lockedIn = true;
+                }
+                p.score += p.currentRoundScore;
+            });
+
+            const targetData = locationsArray[currentRoundIndex];
+            const userObj = playersMap[myUsername];
+            
+            scoreDisplay.textContent = `Your Score: ${userObj ? userObj.score : 0} pts`;
+            timerDisplay.textContent = "⏱️ Evaluation Complete";
+            timerDisplay.className = "bg-slate-950 text-slate-400 px-3 py-1.5 rounded-md border border-slate-800 font-mono animate-none";
+
+            const redTargetMarkerIcon = L.divIcon({
+                className: 'custom-target-marker',
+                html: `<div style="background-color: #f43f5e; width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.5);"></div>`,
+                iconSize: [14, 14],
+                iconAnchor: [7, 7]
+            });
+
+            correctTargetMarker = L.marker([targetData.lat, targetData.lng], { icon: redTargetMarkerIcon }).addTo(mapInstance);
+            correctTargetMarker.bindPopup(`<b class="text-slate-900">${targetData.name}</b>`, { closeButton: false }).openPopup();
+
+            // RENDER ALL PEER ANSWERS LIVE ON MAP VIEW CANVAS
+            const allBoundsPoints = [L.latLng(targetData.lat, targetData.lng)];
+
+            Object.values(playersMap).forEach(player => {
+                if (player.name.toLowerCase() === myUsername.toLowerCase()) {
+                    if (selectedLatCoordinate !== null && selectedLngCoordinate !== null) {
+                        allBoundsPoints.push(L.latLng(selectedLatCoordinate, selectedLngCoordinate));
+                        
+                        flightConnectionPolyline = L.polyline([
+                            [selectedLatCoordinate, selectedLngCoordinate], [targetData.lat, targetData.lng]
+                        ], { color: '#fbbf24', weight: 3, dashArray: '6, 6', opacity: 0.85 }).addTo(mapInstance);
+                    }
+                    return;
+                }
+
+                // If a peer player made a guess, render their position marker onto the map canvas
+                if (player.lat !== null && player.lng !== null) {
+                    const peerMarkerPos = L.latLng(player.lat, player.lng);
+                    allBoundsPoints.push(peerMarkerPos);
+
+                    // Create a distinctive purple colored marker for classmates
+                    const bluePeerMarkerIcon = L.divIcon({
+                        className: 'custom-target-marker',
+                        html: `<div style="background-color: #a855f7; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid white; box-shadow: 0 1px 3px rgba(0,0,0,0.4);"></div>`,
+                        iconSize: [12, 12],
+                        iconAnchor: [6, 6]
+                    });
+
+                    const remoteMarkerInstance = L.marker(peerMarkerPos, { icon: bluePeerMarkerIcon }).addTo(mapInstance);
+                    remoteMarkerInstance.bindPopup(`<div class="text-slate-900 font-sans text-xs font-bold">👤 ${player.name}<br/><span class="text-slate-500 font-normal">${player.currentRoundDistance.toFixed(0)} km away</span></div>`, { closeButton: false });
+                    remotePlayersMarkers.push(remoteMarkerInstance);
+                }
+            });
+
+            // Adjust camera view zoom bounds dynamically to enclose all answers accurately
+            if (mapInstance && allBoundsPoints.length > 1) {
+                const boundaryGroupFeature = L.featureGroup(allBoundsPoints.map(p => L.marker(p)));
+                mapInstance.fitBounds(boundaryGroupFeature.getBounds().pad(0.2));
+            } else {
+                mapInstance.setView([targetData.lat, targetData.lng], 3);
+            }
+
+            renderLeaderboardStandings();
+
+            submitGuessBtn.classList.add('hidden');
+            nextRoundBtn.classList.remove('hidden');
+
+            if (currentRoundIndex === locationsArray.length - 1) {
+                nextRoundBtn.textContent = "🏆 Match Finished! View Final Scores";
+                nextRoundBtn.className = "flex-1 bg-amber-600 text-white font-bold py-3 px-4 rounded-lg shadow-md border border-amber-500 text-center cursor-default";
+                nextRoundBtn.disabled = true;
+            } else {
+                nextRoundBtn.textContent = "Advance Arena to Next Match Round →";
+                nextRoundBtn.disabled = false;
+            }
+        }
+
+        // Next Round Event Step Incrementer Handler Trigger
+        nextRoundBtn.addEventListener('click', () => {
+            if (currentRoundIndex < locationsArray.length - 1) {
+                currentRoundIndex++;
+                loadRoundDataConfiguration(true);
+            }
+        });
+
+        // Authentication Initialization Entry Gate Click Listener
+        joinLobbyBtn.addEventListener('click', () => {
+            const nameInput = usernameInput.value.trim();
+            const roomCode = roomInput.value.trim();
+
+            if (!nameInput) {
+                alert("Please enter a display name before entering the arena.");
+                return;
+            }
+
+            myUsername = nameInput.replace(/[^a-zA-Z0-9_]/g, "").substring(0, 14);
+            if (roomCode) gameRoomChannel = roomCode;
+
+            authScreen.classList.add('hidden');
+            gameArena.classList.remove('hidden');
+            gameStats.classList.remove('hidden');
+            lobbyTag.classList.remove('hidden');
+
+            initGameViewportMap();
+            initRealtimeNetwork();
+            loadRoundDataConfiguration(false);
+        });
+    </script>
+</body>
+</html>
